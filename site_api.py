@@ -1,5 +1,6 @@
 import requests
 import re
+from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 import os
 import scatfunc
@@ -48,12 +49,22 @@ def find_indie(game_name):
 
 
 class GGnApi:
+    ALLOWED_HOSTS = ('gazellegames.net', 'www.gazellegames.net')
+
     def __init__(self, dl_link, cookies=None):
         self.session = requests.Session()
         self.session_cookies = cookies
         self.session.headers = HEADERS
         self.dl_link = dl_link
-        self.torrent_id = re.search(r'id=(\d+)', dl_link).group(1)
+        parsed = urlparse(dl_link)
+        if parsed.hostname not in self.ALLOWED_HOSTS:
+            raise ValueError(
+                'Invalid download link: host must be gazellegames.net, got {}'.format(parsed.hostname)
+            )
+        match = re.search(r'id=(\d+)', dl_link)
+        if not match:
+            raise ValueError('Invalid download link: could not extract torrent id')
+        self.torrent_id = match.group(1)
         self.verified = 'no'
 
     def _install_cookies(self):
@@ -289,8 +300,8 @@ class PTerApi:
             try:
                 print('尝试上传nfo信息至图床....')
                 new_nfo_img = upload_imgbb(nfo_img)
-            except:
-                print('上传nfo信息失败，将使用原始地址!')
+            except (requests.RequestException, KeyError, ValueError) as e:
+                print('上传nfo信息失败，将使用原始地址! 错误: {}'.format(e))
                 new_nfo_img = nfo_img
             self.torrent_desc = self.torrent_desc.replace(nfo_img, new_nfo_img)
         url = 'https://pterclub.com/takeuploadgame.php'

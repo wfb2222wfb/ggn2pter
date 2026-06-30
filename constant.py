@@ -13,7 +13,7 @@ if 'cookies.json' not in os.listdir() or 'config.ini' not in os.listdir():
 else:
     config = configparser.ConfigParser()
     config.read('config.ini')
-    imgbb_key = '7c27ed01127babfb2393eaf524ab7472'
+    imgbb_key = config['IMGBB']['imgbb_key'] if 'IMGBB' in config else os.environ.get('IMGBB_KEY', '')
     pter_key = config['PTER']['pter_key']
     ggn_api = config['GGN']['ggn_api']
     anonymous = config['PTER']['anonymous']
