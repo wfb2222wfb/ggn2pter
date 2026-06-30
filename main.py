@@ -1,17 +1,18 @@
-import site_api
 import configparser
-import os
 import json
 import traceback
 
+import site_api
+from utils import file_exists
+
 
 def initial():
-    if 'ggn_links.txt' not in os.listdir():
+    if not file_exists('ggn_links.txt'):
         with open('ggn_links.txt', 'w'):
             pass
 
-    if 'cookies.json' not in os.listdir() or 'config.ini' not in os.listdir():
-        if 'cookies.json' not in os.listdir():
+    if not file_exists('cookies.json') or not file_exists('config.ini'):
+        if not file_exists('cookies.json'):
             print('检测到cookies文件不存在，请手动输入cookies：')
             ggn_cookie = input('请输入GGn的cookie：')
             pter_cookie = input('请输入PTer的cookie：')
@@ -19,7 +20,7 @@ def initial():
             with open('cookies.json', 'w') as coo:
                 json.dump(cookies, coo)
 
-        if 'config.ini' not in os.listdir():
+        if not file_exists('config.ini'):
             print('检测到config文件不存在，接下来将引导生成配置文件')
             config = configparser.ConfigParser()
             passkey = input('请输入猫站passkey：')

@@ -1,8 +1,13 @@
 import configparser
 import os
-import json
 
-if 'cookies.json' not in os.listdir() or 'config.ini' not in os.listdir():
+
+def _file_exists(filename):
+    """Check if a file exists in the current working directory."""
+    return filename in os.listdir()
+
+
+if not _file_exists('cookies.json') or not _file_exists('config.ini'):
     pter_key = ''
     anonymous = ''
     torrent_dir = ''

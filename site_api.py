@@ -1,69 +1,40 @@
-import requests
 import re
 from bs4 import BeautifulSoup
 import os
 import scatfunc
-import json
 import bencodepy
 import constant
 from html2phpbbcode.parser import HTML2PHPBBCode
+
+from utils import (
+    clean_release_title,
+    create_session,
+    find_indie,
+    is_verified_release,
+    load_cookies,
+    true_input,
+    upload_imgbb,
+)
 
 PTER_KEY = constant.pter_key
 ANONYMOUS = constant.anonymous
 TORRENT_DIR = constant.torrent_dir
 HEADERS = constant.headers
 ELITEGAMER = constant.elite_gamer
-IMGBBKEY = constant.imgbb_key
 GGNAPI = constant.ggn_api
-
-
-def true_input(content):
-    while True:
-        output = input(content)
-        if output == '':
-            print('输入内容不能为空！')
-        else:
-            return output
-
-
-def upload_imgbb(img):
-    api = 'https://api.imgbb.com/1/upload'
-    data = {'key': IMGBBKEY, 'image': img}
-    response = requests.post(url=api, data=data).json()
-    if response['success']:
-        img = response['data']['display_url']
-    return img
-
-
-def find_indie(game_name):
-    api_url = 'https://indienova.com/get/gameDBName'
-    num = 1
-    params = {'query': game_name}
-    data = {}
-    res = requests.get(api_url, headers=HEADERS, params=params).json()
-    for i in res:
-        data[str(num)] = i
-        num += 1
-    return data
 
 
 class GGnApi:
     def __init__(self, dl_link, cookies=None):
-        self.session = requests.Session()
+        self.session = create_session(cookies=cookies)
         self.session_cookies = cookies
-        self.session.headers = HEADERS
         self.dl_link = dl_link
         self.torrent_id = re.search(r'id=(\d+)', dl_link).group(1)
         self.verified = 'no'
 
     def _install_cookies(self):
         if not self.session_cookies:
-            with open('cookies.json', 'r') as r:
-                cookies = json.load(r)
-            cookies = scatfunc.cookie2dict(cookies['ggn'])
-            self.session.cookies = requests.utils.cookiejar_from_dict(cookies)
-        else:
-            return None
+            self.session.cookies = load_cookies('ggn')
 
     def _name_tweak(self):
         if 'GOG' in self.release_edition.upper():
@@ -87,14 +58,14 @@ class GGnApi:
         self.steam = links['Steam'] if 'Steam' in links else None
         self.epic = links['EpicGames'] if 'EpicGames' in links else None
         torrent_info = res['response']['torrent']
-        self.release_title = torrent_info['releaseTitle'].replace('/', '').replace('[FitGirl Repack]', '-Fitgirl')
+        self.release_title = clean_release_title(torrent_info['releaseTitle'])
         self.torrent_desc = torrent_info['bbDescription'].replace('[align=center]', '').replace('[/align]', '')
         self.release_edition = torrent_info['remasterTitle'] if torrent_info[
                                                                     'remastered'] is True else 'Original Edition'
         self.release_type = torrent_info['releaseType']
         self.release_type = torrent_info['gameDOXType'] if self.release_type == 'GameDOX' else self.release_type
         self.scene = 'yes' if torrent_info['scene'] is True else 'no'
-        self.verified = 'yes' if self.release_type in 'P2P DRM Free' else 'no'
+        self.verified = is_verified_release(self.release_type)
         self._name_tweak()
 
     def _find_store(self):
@@ -152,10 +123,10 @@ class GGnApi:
                 self.release_type = self.release_title.split('-')[-1].strip()
             self.platform = self.res_soup.select_one('#groupplatform a').text
 
-        self.release_title = self.release_title.replace('/', '').replace('[FitGirl Repack]', '-Fitgirl')
+        self.release_title = clean_release_title(self.release_title)
 
         self._name_tweak()
-        self.verified = 'yes' if self.release_type in 'P2P DRM Free' else self.verified
+        self.verified = is_verified_release(self.release_type) if self.verified != 'yes' else 'yes'
         self.scene = 'yes' if 'Scene' in release_tag else 'no'
         return self.torrent_desc
 
@@ -204,9 +175,8 @@ class GGnApi:
 
 class PTerApi:
     def __init__(self, ggn_info, cookies=None):
-        self.session = requests.Session()
+        self.session = create_session(cookies=cookies)
         self.session_cookies = cookies
-        self.session.headers = HEADERS
         self.name = ggn_info['name']
         self.platform = ggn_info['platform']
         self.steam = ggn_info['steam']
@@ -222,12 +192,7 @@ class PTerApi:
 
     def _install_cookies(self):
         if not self.session_cookies:
-            with open('cookies.json', 'r') as r:
-                cookies = json.load(r)
-            cookies = scatfunc.cookie2dict(cookies['pter'])
-            self.session.cookies = requests.utils.cookiejar_from_dict(cookies)
-        else:
-            return None
+            self.session.cookies = load_cookies('pter')
 
     def _find_game(self):
         print('将要上传的种子是：{}'.format(self.release_title))
