@@ -29,9 +29,15 @@ def true_input(content):
 def upload_imgbb(img):
     api = 'https://api.imgbb.com/1/upload'
     data = {'key': IMGBBKEY, 'image': img}
-    response = requests.post(url=api, data=data).json()
-    if response['success']:
-        img = response['data']['display_url']
+    try:
+        response = requests.post(url=api, data=data)
+        response.raise_for_status()
+        result = response.json()
+    except (requests.RequestException, ValueError) as e:
+        print('imgbb上传请求失败：{}'.format(e))
+        return img
+    if result.get('success'):
+        img = result.get('data', {}).get('display_url', img)
     return img
 
 
@@ -40,7 +46,14 @@ def find_indie(game_name):
     num = 1
     params = {'query': game_name}
     data = {}
-    res = requests.get(api_url, headers=HEADERS, params=params).json()
+    try:
+        response = requests.get(api_url, headers=HEADERS, params=params)
+        response.raise_for_status()
+        res = response.json()
+    except requests.RequestException as e:
+        raise ConnectionError('indienova请求失败：{}'.format(e))
+    except ValueError:
+        raise ValueError('indienova返回了无效的JSON数据')
     for i in res:
         data[str(num)] = i
         num += 1
@@ -53,7 +66,10 @@ class GGnApi:
         self.session_cookies = cookies
         self.session.headers = HEADERS
         self.dl_link = dl_link
-        self.torrent_id = re.search(r'id=(\d+)', dl_link).group(1)
+        match = re.search(r'id=(\d+)', dl_link)
+        if not match:
+            raise ValueError('无法从下载链接中提取种子ID：{}'.format(dl_link))
+        self.torrent_id = match.group(1)
         self.verified = 'no'
 
     def _install_cookies(self):
@@ -79,7 +95,16 @@ class GGnApi:
     def _handle_api(self):
         url = 'https://gazellegames.net/api.php?request=torrent&id={}'.format(self.torrent_id)
         self.session.headers.update({'X-API-Key': GGNAPI})
-        res = self.session.get(url).json()
+        try:
+            response = self.session.get(url)
+            response.raise_for_status()
+            res = response.json()
+        except requests.RequestException as e:
+            raise ConnectionError('GGn API请求失败：{}'.format(e))
+        except ValueError:
+            raise ValueError('GGn API返回了无效的JSON数据')
+        if res.get('status') != 'success' or 'response' not in res:
+            raise ValueError('GGn API返回错误：{}'.format(res.get('status', 'unknown')))
         game_info = res['response']['group']
         self.name = game_info['name']
         self.platform = game_info['platform']
@@ -99,10 +124,21 @@ class GGnApi:
 
     def _find_store(self):
         url = 'https://gazellegames.net/torrents.php?torrentid={}'.format(self.torrent_id)
-        url = self.session.get(url).url
+        try:
+            redirect_res = self.session.get(url)
+            redirect_res.raise_for_status()
+        except requests.RequestException as e:
+            raise ConnectionError('GGn页面请求失败：{}'.format(e))
+        url = redirect_res.url
         res = self.session.get(url)
         self.res_soup = BeautifulSoup(res.text, 'lxml')
-        self.name = re.search(r'-\s(.+)\s\(\d{4}', self.res_soup.select_one('#display_name').text).group(1)
+        display_name = self.res_soup.select_one('#display_name')
+        if not display_name:
+            raise ValueError('无法在GGn页面找到游戏名称元素')
+        name_match = re.search(r'-\s(.+)\s\(\d{4}', display_name.text)
+        if not name_match:
+            raise ValueError('无法从页面标题中解析游戏名称：{}'.format(display_name.text))
+        self.name = name_match.group(1)
         try:
             self.steam = self.res_soup.select_one('a[href*="store.steampowered.com/app/"][title="Steam"]')[
                 'href']
@@ -160,7 +196,11 @@ class GGnApi:
         return self.torrent_desc
 
     def _download_torrent(self):
-        res = self.session.get(self.dl_link)
+        try:
+            res = self.session.get(self.dl_link)
+            res.raise_for_status()
+        except requests.RequestException as e:
+            raise ConnectionError('种子下载失败：{}'.format(e))
         torrent = bytes()
         for chunk in res.iter_content(100000):
             torrent += chunk
@@ -174,7 +214,7 @@ class GGnApi:
         torrent = bencodepy.decode(torrent)
         torrent[b'announce'] = b'https://tracker.pterclub.com/announce?passkey=' + bytes(PTER_KEY, encoding='utf-8')
         torrent[b'info'][b'source'] = bytes('[pterclub.com] ＰＴ之友俱乐部', encoding='utf-8')
-        del torrent[b'comment']
+        torrent.pop(b'comment', None)
         torrent = bencodepy.encode(torrent)
         with open(os.path.join('torrents', os.path.basename('[PTer]{}.torrent'.format(self.torrent_title))), 'wb') as t:
             t.write(torrent)
@@ -267,9 +307,17 @@ class PTerApi:
         else:
             print('未找到steam或epic链接，正在前往indenova查询\n... ... ...')
             indie_data = find_indie(self.name)
+            if not indie_data:
+                print('indienova未找到相关游戏')
+                return False
             for i in indie_data:
                 print('{}.{}'.format(i, re.sub('http.+', '', indie_data[i]['title'])))
-            indie_data = indie_data[input('请输入适配游戏的序号,没有请直接回车：')]['slug']
+            user_choice = input('请输入适配游戏的序号,没有请直接回车：')
+            if user_choice == '' or user_choice not in indie_data:
+                if user_choice != '' and user_choice not in indie_data:
+                    print('无效的序号：{}'.format(user_choice))
+                return False
+            indie_data = indie_data[user_choice]['slug']
             if indie_data == '':
                 return False
             game_info = scatfunc.indie_nova_api(indie_data)
@@ -279,8 +327,16 @@ class PTerApi:
                 'year': game_info['year'],
                 'has_allowed_offer': '0',
                 'small_descr': game_info['chinese_name'] if 'chinese_name' in game_info else input('请输入游戏中文名：')}
-        game_url = self.session.post(url, data=data).url
-        gid = re.search(r'detailsgameinfo.php\?id=(\d+)', game_url).group(1)
+        try:
+            game_res = self.session.post(url, data=data)
+            game_res.raise_for_status()
+        except requests.RequestException as e:
+            raise ConnectionError('上传游戏资料失败：{}'.format(e))
+        game_url = game_res.url
+        gid_match = re.search(r'detailsgameinfo.php\?id=(\d+)', game_url)
+        if not gid_match:
+            raise ValueError('上传游戏资料后未能获取GID，返回URL：{}'.format(game_url))
+        gid = gid_match.group(1)
         self.gid = gid
 
     def _upload_torrent(self):
@@ -289,7 +345,7 @@ class PTerApi:
             try:
                 print('尝试上传nfo信息至图床....')
                 new_nfo_img = upload_imgbb(nfo_img)
-            except:
+            except Exception:
                 print('上传nfo信息失败，将使用原始地址!')
                 new_nfo_img = nfo_img
             self.torrent_desc = self.torrent_desc.replace(nfo_img, new_nfo_img)

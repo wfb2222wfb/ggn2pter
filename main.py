@@ -57,8 +57,8 @@ if __name__ == "__main__":
         pter = site_api.PTerApi(ggn_info)
         try:
             pter.worker()
-        except ValueError:
-            print('上传至猫站出错{}'.format(traceback.format_exc()))
+        except Exception:
+            print('上传至猫站出错：{}'.format(traceback.format_exc()))
             continue
         ggn_links.remove(ggn_link)
     with open('ggn_links.txt', 'w') as gls:
